@@ -1,0 +1,75 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  buildConfiguration: Release
+
+stages:
+  - stage: Build_Test
+    displayName: Build and test
+    jobs:
+      - job: DotNet_React
+        displayName: .NET API, worker and React web
+        steps:
+          - task: UseDotNet@2
+            displayName: Use .NET 9 SDK
+            inputs:
+              packageType: sdk
+              version: 9.0.x
+
+          - task: DotNetCoreCLI@2
+            displayName: Restore
+            inputs:
+              command: restore
+              projects: CloudOpsDesk.sln
+
+          - task: DotNetCoreCLI@2
+            displayName: Build
+            inputs:
+              command: build
+              projects: CloudOpsDesk.sln
+              arguments: --configuration $(buildConfiguration) --no-restore
+
+          - task: DotNetCoreCLI@2
+            displayName: Test
+            inputs:
+              command: test
+              projects: CloudOpsDesk.sln
+              arguments: --configuration $(buildConfiguration) --no-build --logger trx --results-directory $(Agent.TempDirectory)/test-results
+              publishTestResults: true
+
+          - task: NodeTool@0
+            displayName: Use Node 20
+            inputs:
+              versionSpec: 20.x
+
+          - script: npm ci
+            displayName: Install frontend
+            workingDirectory: web
+
+          - script: npm run build
+            displayName: Build frontend
+            workingDirectory: web
+
+          - task: Docker@2
+            displayName: Build API container
+            inputs:
+              command: build
+              Dockerfile: src/CloudOpsDesk.Api/Dockerfile
+              buildContext: .
+              repository: cloudopsdesk-api
+              tags: $(Build.BuildId)
+
+          - task: Docker@2
+            displayName: Build Worker container
+            inputs:
+              command: build
+              Dockerfile: src/CloudOpsDesk.Worker/Dockerfile
+              buildContext: .
+              repository: cloudopsdesk-worker
+              tags: $(Build.BuildId)

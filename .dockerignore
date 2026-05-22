@@ -1,0 +1,8 @@
+**/bin
+**/obj
+**/.vs
+**/.git
+web/node_modules
+web/dist
+TestResults
+artifacts

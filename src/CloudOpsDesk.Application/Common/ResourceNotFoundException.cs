@@ -1,0 +1,3 @@
+namespace CloudOpsDesk.Application.Common;
+
+public sealed class ResourceNotFoundException(string message) : Exception(message);

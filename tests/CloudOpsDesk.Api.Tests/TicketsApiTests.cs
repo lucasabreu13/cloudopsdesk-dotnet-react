@@ -1,0 +1,105 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using CloudOpsDesk.Application.Tickets;
+using CloudOpsDesk.Domain.Entities;
+using CloudOpsDesk.Domain.Enums;
+using CloudOpsDesk.Infrastructure.Persistence;
+using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace CloudOpsDesk.Api.Tests;
+
+public sealed class TicketsApiTests
+{
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    [Fact]
+    public async Task Create_ticket_returns_created_response()
+    {
+        await using var factory = new CloudOpsDeskApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync(
+            "/api/tenants/qa-squad/tickets",
+            new CreateTicketRequest(
+                "Pipeline falhou no deploy",
+                "Build passou, mas etapa de publicacao recusou variavel obrigatoria.",
+                TicketPriority.High,
+                TicketSource.Portal,
+                "devops@example.com",
+                DateTimeOffset.UtcNow.AddHours(6)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var ticket = await response.Content.ReadFromJsonAsync<TicketResponse>(JsonOptions);
+        ticket!.Title.Should().Be("Pipeline falhou no deploy");
+        ticket.Status.Should().Be(TicketStatus.Open);
+    }
+
+    [Fact]
+    public async Task Dashboard_returns_seeded_metrics()
+    {
+        await using var factory = new CloudOpsDeskApiFactory();
+        using var client = factory.CreateClient();
+
+        var dashboard = await client.GetFromJsonAsync<DashboardResponse>("/api/tenants/qa-squad/tickets/dashboard", JsonOptions);
+
+        dashboard!.Tenant.Should().Be("QA Squad");
+        dashboard.TotalTickets.Should().Be(1);
+        dashboard.OpenTickets.Should().Be(1);
+    }
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+
+        return options;
+    }
+}
+
+internal sealed class CloudOpsDeskApiFactory : WebApplicationFactory<Program>
+{
+    private readonly string _databaseName = $"CloudOpsDesk.Api.Tests-{Guid.NewGuid()}";
+    private readonly InMemoryDatabaseRoot _databaseRoot = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<DbContextOptions<CloudOpsDeskDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<CloudOpsDeskDbContext>>();
+            services.AddDbContext<CloudOpsDeskDbContext>(options =>
+            {
+                options.UseInMemoryDatabase(_databaseName, _databaseRoot);
+            });
+
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<CloudOpsDeskDbContext>();
+            dbContext.Database.EnsureCreated();
+
+            var tenant = new Tenant("QA Squad", "qa-squad");
+            var ticket = new ServiceTicket(
+                tenant.Id,
+                "Validar healthcheck SQL",
+                "Healthcheck precisa retornar OK antes da release.",
+                TicketPriority.Medium,
+                TicketSource.Portal,
+                "qa@example.com",
+                DateTimeOffset.UtcNow.AddDays(1));
+
+            dbContext.Tenants.Add(tenant);
+            dbContext.ServiceTickets.Add(ticket);
+            dbContext.SaveChanges();
+        });
+    }
+}
