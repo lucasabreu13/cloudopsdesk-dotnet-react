@@ -1,35 +1,35 @@
 # CloudOpsDesk
 
-CloudOpsDesk is a portfolio full-stack project built to demonstrate senior .NET delivery skills in a realistic backend/cloud support domain.
+CloudOpsDesk é um projeto full stack de portfólio criado para demonstrar habilidades de desenvolvimento .NET em um cenário realista de backend, cloud e suporte operacional.
 
-It models a multi-tenant service desk with REST APIs, SQL Server persistence, an outbox-based messaging flow, a React operations dashboard, Dockerized infrastructure, CI/CD pipelines and observability hooks.
+O projeto simula uma plataforma multi-tenant de service desk, com APIs REST, persistência em SQL Server, fluxo de mensageria usando padrão Outbox, dashboard operacional em React, infraestrutura Dockerizada, pipelines CI/CD e observabilidade.
 
-## Skill Matrix
+## Matriz de Competências
 
-| Job requirement | Where it appears |
+| Requisito da vaga | Onde aparece no projeto |
 | --- | --- |
 | C#/.NET + React | `src/CloudOpsDesk.Api`, `src/CloudOpsDesk.Worker`, `web` |
-| .NET Core | ASP.NET Core API, Worker Service, EF Core on .NET 9 |
-| .NET Framework awareness | `docs/net-framework-modernization.md` |
-| SQL Server | EF Core mappings, `database/sql/001-operational-tuning.sql` |
-| triggers, stored procedures, tuning | SQL trigger, procedure, filtered/covering indexes |
+| .NET Core | API ASP.NET Core, Worker Service e EF Core em .NET 9 |
+| Conhecimento de .NET Framework | `docs/net-framework-modernization.md` |
+| SQL Server | Mapeamentos EF Core e `database/sql/001-operational-tuning.sql` |
+| Triggers, stored procedures e tuning | Trigger SQL, procedure, indices filtrados e indices de cobertura |
 | APIs REST | `TicketsController`, `TenantsController` |
-| microsservices and messaging | API writes outbox, Worker dispatches events to RabbitMQ |
-| Cloud/Azure | `azure-pipelines.yml`, containerized services, config by environment variables |
-| Docker | API, Worker and Web Dockerfiles plus `docker-compose.yml` |
-| DevOps/pipelines | GitHub Actions and Azure DevOps YAML |
+| Microsserviços e mensageria | API grava eventos no Outbox e Worker publica no RabbitMQ |
+| Cloud/Azure | `azure-pipelines.yml`, serviços em containers e configuração por variáveis de ambiente |
+| Docker | Dockerfiles da API, Worker e Web, além do `docker-compose.yml` |
+| DevOps/pipelines | GitHub Actions e Azure DevOps YAML |
 | Microsoft DevOps | `azure-pipelines.yml` |
-| tests | xUnit application and API tests |
-| observability | health checks, OpenTelemetry tracing/metrics, Jaeger in compose |
-| AI/Copilot usage | `.github/copilot-instructions.md`, `docs/copilot-prompts.md` |
+| Testes | Testes xUnit de aplicação e API |
+| Observabilidade | Health checks, tracing/metrics com OpenTelemetry e Jaeger no compose |
+| Uso de IA/Copilot | `.github/copilot-instructions.md`, `docs/copilot-prompts.md` |
 
-## Architecture
+## Arquitetura
 
 ```mermaid
 flowchart LR
-    Web[React dashboard] --> Api[ASP.NET Core REST API]
+    Web[Dashboard React] --> Api[API REST ASP.NET Core]
     Api --> Sql[(SQL Server)]
-    Api --> Outbox[OutboxMessages table]
+    Api --> Outbox[Tabela OutboxMessages]
     Worker[.NET Worker] --> Outbox
     Worker --> Rabbit[(RabbitMQ)]
     Api --> Otel[OpenTelemetry]
@@ -37,23 +37,23 @@ flowchart LR
     Otel --> Jaeger[Jaeger UI]
 ```
 
-## Run Locally
+## Como Rodar Localmente
 
 ```powershell
 docker compose up --build
 ```
 
-Open:
+Abra:
 
 - Web: `http://localhost:5173`
-- API health: `http://localhost:5080/health`
+- Health check da API: `http://localhost:5080/health`
 - OpenAPI JSON: `http://localhost:5080/openapi/v1.json`
 - RabbitMQ: `http://localhost:15672` (`guest` / `guest`)
 - Jaeger: `http://localhost:16686`
 
-The React app also has offline demo data, so it can be reviewed even before the backend is up.
+O app React também possui dados demo offline, então a interface pode ser avaliada mesmo antes de subir o backend.
 
-## Developer Commands
+## Comandos de Desenvolvimento
 
 ```powershell
 dotnet restore CloudOpsDesk.sln
@@ -65,7 +65,7 @@ npm ci
 npm run build
 ```
 
-## API Examples
+## Exemplos da API
 
 ```http
 GET http://localhost:5080/api/tenants
@@ -87,10 +87,10 @@ Content-Type: application/json
 }
 ```
 
-## Interview Talking Points
+## Pontos Para Entrevista
 
-- Multi-tenant isolation is enforced by `TenantId` in queries and indexes.
-- The API never publishes directly to RabbitMQ inside the HTTP transaction; it writes an outbox record and the Worker dispatches asynchronously.
-- SQL tuning assets show when to use EF Core for productivity and when to move hot dashboard reads to stored procedures/indexed read models.
-- OpenTelemetry is wired into API/Worker so traces can be followed through HTTP and background processing.
-- Pipelines build backend, frontend, tests and containers, mirroring a real delivery flow.
+- O isolamento multi-tenant é garantido por `TenantId` nas queries e nos índices.
+- A API não publica diretamente no RabbitMQ dentro da transação HTTP; ela grava um registro no Outbox e o Worker faz o envio assíncrono.
+- Os artefatos de SQL tuning mostram quando usar EF Core por produtividade e quando mover leituras críticas para stored procedures ou read models indexados.
+- OpenTelemetry está configurado na API e no Worker para acompanhar traces entre requisições HTTP e processamento em background.
+- As pipelines compilam backend, frontend, testes e containers, simulando um fluxo real de entrega.
