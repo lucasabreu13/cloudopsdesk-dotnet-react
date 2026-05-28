@@ -14,6 +14,7 @@ O projeto simula uma plataforma multi-tenant de service desk, com APIs REST, per
 | SQL Server | Mapeamentos EF Core e `database/sql/001-operational-tuning.sql` |
 | Triggers, stored procedures e tuning | Trigger SQL, procedure, indices filtrados e indices de cobertura |
 | APIs REST | `TicketsController`, `TenantsController` |
+| Idempotência em integrações | `IdempotencyKey` evita duplicidade em criação de tickets e no Outbox |
 | Microsserviços e mensageria | API grava eventos no Outbox e Worker publica no RabbitMQ |
 | Cloud/Azure | `azure-pipelines.yml`, serviços em containers e configuração por variáveis de ambiente |
 | Docker | Dockerfiles da API, Worker e Web, além do `docker-compose.yml` |
@@ -83,13 +84,15 @@ Content-Type: application/json
   "priority": "High",
   "source": "Api",
   "requesterEmail": "cliente@example.com",
-  "dueAt": "2026-05-23T18:00:00Z"
+  "dueAt": "2026-05-23T18:00:00Z",
+  "idempotencyKey": "provider-event-789"
 }
 ```
 
 ## Pontos Para Entrevista
 
 - O isolamento multi-tenant é garantido por `TenantId` nas queries e nos índices.
+- A criação de tickets aceita uma chave de idempotência para tratar retries de integrações sem duplicar ticket nem mensagem no Outbox.
 - A API não publica diretamente no RabbitMQ dentro da transação HTTP; ela grava um registro no Outbox e o Worker faz o envio assíncrono.
 - Os artefatos de SQL tuning mostram quando usar EF Core por produtividade e quando mover leituras críticas para stored procedures ou read models indexados.
 - OpenTelemetry está configurado na API e no Worker para acompanhar traces entre requisições HTTP e processamento em background.

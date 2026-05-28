@@ -12,6 +12,14 @@ BEGIN
 END;
 GO
 
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_ServiceTickets_Tenant_IdempotencyKey')
+BEGIN
+    CREATE UNIQUE INDEX UX_ServiceTickets_Tenant_IdempotencyKey
+        ON dbo.ServiceTickets (TenantId, IdempotencyKey)
+        WHERE IdempotencyKey IS NOT NULL;
+END;
+GO
+
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OutboxMessages_Dispatch_Pending')
 BEGIN
     CREATE INDEX IX_OutboxMessages_Dispatch_Pending

@@ -17,7 +17,8 @@ public sealed class ServiceTicket
         TicketPriority priority,
         TicketSource source,
         string requesterEmail,
-        DateTimeOffset? dueAt = null)
+        DateTimeOffset? dueAt = null,
+        string? idempotencyKey = null)
     {
         if (tenantId == Guid.Empty)
         {
@@ -34,6 +35,15 @@ public sealed class ServiceTicket
             throw new ArgumentException("Requester e-mail is required.", nameof(requesterEmail));
         }
 
+        var normalizedIdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey)
+            ? null
+            : idempotencyKey.Trim();
+
+        if (normalizedIdempotencyKey?.Length > 120)
+        {
+            throw new ArgumentException("Idempotency key must be at most 120 characters.", nameof(idempotencyKey));
+        }
+
         Id = Guid.NewGuid();
         TenantId = tenantId;
         Title = title.Trim();
@@ -41,6 +51,7 @@ public sealed class ServiceTicket
         Priority = priority;
         Source = source;
         RequesterEmail = requesterEmail.Trim().ToLowerInvariant();
+        IdempotencyKey = normalizedIdempotencyKey;
         Status = TicketStatus.Open;
         DueAt = dueAt;
         CreatedAt = DateTimeOffset.UtcNow;
@@ -58,6 +69,7 @@ public sealed class ServiceTicket
     public TicketStatus Status { get; private set; }
     public TicketSource Source { get; private set; }
     public string RequesterEmail { get; private set; } = string.Empty;
+    public string? IdempotencyKey { get; private set; }
     public string? AssignedTo { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }

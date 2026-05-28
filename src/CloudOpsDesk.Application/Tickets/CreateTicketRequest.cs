@@ -8,4 +8,5 @@ public sealed record CreateTicketRequest(
     TicketPriority Priority,
     TicketSource Source,
     string RequesterEmail,
-    DateTimeOffset? DueAt);
+    DateTimeOffset? DueAt,
+    string? IdempotencyKey = null);

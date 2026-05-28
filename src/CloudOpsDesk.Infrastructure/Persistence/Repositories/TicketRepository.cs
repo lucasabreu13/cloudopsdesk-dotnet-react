@@ -17,6 +17,17 @@ public sealed class TicketRepository(CloudOpsDeskDbContext dbContext) : ITicketR
             .FirstOrDefaultAsync(ticket => ticket.TenantId == tenantId && ticket.Id == ticketId, cancellationToken);
     }
 
+    public Task<ServiceTicket?> GetByIdempotencyKeyAsync(Guid tenantId, string idempotencyKey, CancellationToken cancellationToken)
+    {
+        return dbContext.ServiceTickets
+            .Include(ticket => ticket.Timeline)
+            .AsTracking()
+            .FirstOrDefaultAsync(ticket =>
+                ticket.TenantId == tenantId
+                && ticket.IdempotencyKey == idempotencyKey,
+                cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ServiceTicket>> SearchAsync(TicketSearchFilter filter, CancellationToken cancellationToken)
     {
         var query = dbContext.ServiceTickets

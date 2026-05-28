@@ -250,6 +250,7 @@ function App() {
       source: 'Portal' as TicketSource,
       requesterEmail: draft.requesterEmail,
       dueAt: new Date(Date.now() + 1000 * 60 * 60 * 24).toISOString(),
+      idempotencyKey: crypto.randomUUID(),
     }
 
     try {

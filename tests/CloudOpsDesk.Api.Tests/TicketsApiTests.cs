@@ -44,6 +44,32 @@ public sealed class TicketsApiTests
     }
 
     [Fact]
+    public async Task Create_ticket_with_same_idempotency_key_returns_existing_ticket()
+    {
+        await using var factory = new CloudOpsDeskApiFactory();
+        using var client = factory.CreateClient();
+        var request = new CreateTicketRequest(
+            "Webhook duplicado de pedido",
+            "O provedor reenviou o mesmo evento para a API.",
+            TicketPriority.High,
+            TicketSource.Api,
+            "integracao@example.com",
+            DateTimeOffset.UtcNow.AddHours(6),
+            "provider-event-789");
+
+        var firstResponse = await client.PostAsJsonAsync("/api/tenants/qa-squad/tickets", request);
+        var secondResponse = await client.PostAsJsonAsync("/api/tenants/qa-squad/tickets", request);
+
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        secondResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var firstTicket = await firstResponse.Content.ReadFromJsonAsync<TicketResponse>(JsonOptions);
+        var secondTicket = await secondResponse.Content.ReadFromJsonAsync<TicketResponse>(JsonOptions);
+
+        secondTicket!.Id.Should().Be(firstTicket!.Id);
+    }
+
+    [Fact]
     public async Task Dashboard_returns_seeded_metrics()
     {
         await using var factory = new CloudOpsDeskApiFactory();

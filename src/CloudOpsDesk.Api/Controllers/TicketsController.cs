@@ -31,9 +31,14 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
         CreateTicketRequest request,
         CancellationToken cancellationToken)
     {
-        var created = await tickets.CreateAsync(tenantSlug, request, cancellationToken);
+        var result = await tickets.CreateAsync(tenantSlug, request, cancellationToken);
 
-        return CreatedAtAction(nameof(Search), new { tenantSlug }, created);
+        if (!result.Created)
+        {
+            return Ok(result.Ticket);
+        }
+
+        return CreatedAtAction(nameof(Search), new { tenantSlug }, result.Ticket);
     }
 
     [HttpPut("{ticketId:guid}/assignment")]

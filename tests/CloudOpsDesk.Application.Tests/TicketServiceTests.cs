@@ -21,7 +21,7 @@ public sealed class TicketServiceTests
 
         var service = CreateService(dbContext);
 
-        var created = await service.CreateAsync(
+        var result = await service.CreateAsync(
             "quality-squad",
             new CreateTicketRequest(
                 "API REST retornando 500",
@@ -32,8 +32,39 @@ public sealed class TicketServiceTests
                 DateTimeOffset.UtcNow.AddHours(8)),
             CancellationToken.None);
 
+        var created = result.Ticket;
+        result.Created.Should().BeTrue();
         created.Status.Should().Be(TicketStatus.Open);
         created.Timeline.Should().ContainSingle(entry => entry.Action == "Ticket aberto");
+        dbContext.OutboxMessages.Should().ContainSingle(message => message.Type == "TicketOpenedIntegrationEvent");
+    }
+
+    [Fact]
+    public async Task CreateAsync_with_same_idempotency_key_returns_existing_ticket()
+    {
+        await using var dbContext = await CreateDbContext();
+        dbContext.Tenants.Add(new Tenant("Quality Squad", "quality-squad"));
+        await dbContext.SaveChangesAsync();
+
+        var service = CreateService(dbContext);
+        var request = new CreateTicketRequest(
+            "Webhook duplicado",
+            "A mesma integracao enviou o evento duas vezes.",
+            TicketPriority.High,
+            TicketSource.Api,
+            "integracao@example.com",
+            DateTimeOffset.UtcNow.AddHours(4),
+            "pedido-4291");
+
+        var firstResult = await service.CreateAsync("quality-squad", request, CancellationToken.None);
+        dbContext.ChangeTracker.Clear();
+
+        var secondResult = await service.CreateAsync("quality-squad", request, CancellationToken.None);
+
+        firstResult.Created.Should().BeTrue();
+        secondResult.Created.Should().BeFalse();
+        secondResult.Ticket.Id.Should().Be(firstResult.Ticket.Id);
+        dbContext.ServiceTickets.Should().ContainSingle(ticket => ticket.IdempotencyKey == "pedido-4291");
         dbContext.OutboxMessages.Should().ContainSingle(message => message.Type == "TicketOpenedIntegrationEvent");
     }
 
@@ -59,7 +90,7 @@ public sealed class TicketServiceTests
 
         var resolved = await service.ResolveAsync(
             "quality-squad",
-            created.Id,
+            created.Ticket.Id,
             new ResolveTicketRequest("Lucas Abreu", "Chave de idempotencia criada e coberta por teste."),
             CancellationToken.None);
 

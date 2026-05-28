@@ -53,9 +53,21 @@ public sealed class TicketService(
         return result.Select(ToResponse).ToList();
     }
 
-    public async Task<TicketResponse> CreateAsync(string tenantSlug, CreateTicketRequest request, CancellationToken cancellationToken)
+    public async Task<CreateTicketResult> CreateAsync(string tenantSlug, CreateTicketRequest request, CancellationToken cancellationToken)
     {
         var tenant = await GetTenantAsync(tenantSlug, cancellationToken);
+        var idempotencyKey = NormalizeIdempotencyKey(request.IdempotencyKey);
+
+        if (idempotencyKey is not null)
+        {
+            var existingTicket = await tickets.GetByIdempotencyKeyAsync(tenant.Id, idempotencyKey, cancellationToken);
+
+            if (existingTicket is not null)
+            {
+                return new CreateTicketResult(ToResponse(existingTicket), false);
+            }
+        }
+
         var ticket = new ServiceTicket(
             tenant.Id,
             request.Title,
@@ -63,7 +75,8 @@ public sealed class TicketService(
             request.Priority,
             request.Source,
             request.RequesterEmail,
-            request.DueAt);
+            request.DueAt,
+            idempotencyKey);
 
         tickets.Add(ticket);
         AddOutboxMessage(new TicketOpenedIntegrationEvent(
@@ -76,7 +89,7 @@ public sealed class TicketService(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return ToResponse(ticket);
+        return new CreateTicketResult(ToResponse(ticket), true);
     }
 
     public async Task<TicketResponse> AssignAsync(string tenantSlug, Guid ticketId, AssignTicketRequest request, CancellationToken cancellationToken)
@@ -158,6 +171,23 @@ public sealed class TicketService(
         var payload = JsonSerializer.Serialize(integrationEvent, SerializerOptions);
         var message = new OutboxMessage(typeof(TEvent).Name, payload, Guid.NewGuid().ToString("N"));
         outbox.Add(message);
+    }
+
+    private static string? NormalizeIdempotencyKey(string? idempotencyKey)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            return null;
+        }
+
+        var normalized = idempotencyKey.Trim();
+
+        if (normalized.Length > 120)
+        {
+            throw new ArgumentException("Idempotency key must be at most 120 characters.", nameof(idempotencyKey));
+        }
+
+        return normalized;
     }
 
     private static TicketResponse ToResponse(ServiceTicket ticket)

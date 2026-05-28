@@ -38,9 +38,14 @@ public sealed class CloudOpsDeskDbContext(DbContextOptions<CloudOpsDeskDbContext
             builder.Property(ticket => ticket.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             builder.Property(ticket => ticket.Source).HasConversion<string>().HasMaxLength(32).IsRequired();
             builder.Property(ticket => ticket.RequesterEmail).HasMaxLength(240).IsRequired();
+            builder.Property(ticket => ticket.IdempotencyKey).HasMaxLength(120);
             builder.Property(ticket => ticket.AssignedTo).HasMaxLength(120);
             builder.HasIndex(ticket => new { ticket.TenantId, ticket.Status, ticket.Priority });
             builder.HasIndex(ticket => new { ticket.TenantId, ticket.CreatedAt });
+            builder
+                .HasIndex(ticket => new { ticket.TenantId, ticket.IdempotencyKey })
+                .HasFilter("[IdempotencyKey] IS NOT NULL")
+                .IsUnique();
             builder
                 .HasOne(ticket => ticket.Tenant)
                 .WithMany(nameof(Tenant.Tickets))
