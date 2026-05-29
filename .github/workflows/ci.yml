@@ -48,3 +48,6 @@ jobs:
 
       - name: Docker build Worker
         run: docker build -f src/CloudOpsDesk.Worker/Dockerfile -t cloudopsdesk-worker:ci .
+
+      - name: Docker build Web
+        run: docker build -f web/Dockerfile -t cloudopsdesk-web:ci .

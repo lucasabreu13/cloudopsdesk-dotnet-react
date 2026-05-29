@@ -1,9 +1,11 @@
 using CloudOpsDesk.Application.Tenants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CloudOpsDesk.Api.Controllers;
 
 [ApiController]
+[Authorize(Policy = "CanViewTickets")]
 [Route("api/tenants")]
 public sealed class TenantsController(TenantService tenants) : ControllerBase
 {

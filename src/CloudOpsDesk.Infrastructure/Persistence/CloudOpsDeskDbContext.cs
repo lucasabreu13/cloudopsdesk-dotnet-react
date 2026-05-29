@@ -78,7 +78,9 @@ public sealed class CloudOpsDeskDbContext(DbContextOptions<CloudOpsDeskDbContext
             builder.Property(message => message.Type).HasMaxLength(240).IsRequired();
             builder.Property(message => message.Payload).IsRequired();
             builder.Property(message => message.CorrelationId).HasMaxLength(64).IsRequired();
+            builder.Property(message => message.LastError).HasMaxLength(1000);
             builder.HasIndex(message => new { message.ProcessedAt, message.OccurredAt });
+            builder.HasIndex(message => new { message.DeadLetteredAt, message.NextAttemptAt, message.OccurredAt });
         });
 
         modelBuilder.Entity<AuditEvent>(builder =>

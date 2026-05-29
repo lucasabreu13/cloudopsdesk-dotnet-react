@@ -61,6 +61,22 @@ type Dashboard = {
   latestTickets: Ticket[]
 }
 
+type PagedResponse<T> = {
+  items: T[]
+  page: number
+  pageSize: number
+  totalCount: number
+  totalPages: number
+}
+
+type AuthSession = {
+  accessToken: string
+  tokenType: string
+  expiresAt: string
+  role: 'Admin' | 'Agent' | 'Viewer'
+  tenantSlug: string
+}
+
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5080'
 
 const demoTenants: Tenant[] = [
@@ -173,6 +189,8 @@ function App() {
   const [status, setStatus] = useState<TicketStatus | 'All'>('All')
   const [isLoading, setIsLoading] = useState(false)
   const [isOfflineDemo, setIsOfflineDemo] = useState(true)
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null)
+  const [apiTotalCount, setApiTotalCount] = useState<number | null>(null)
   const [draft, setDraft] = useState({
     title: 'Nova integracao de notas fiscais',
     requesterEmail: 'cliente@empresa.example',
@@ -182,14 +200,55 @@ function App() {
 
   const selectedTenant = tenants.find((tenant) => tenant.slug === tenantSlug) ?? tenants[0]
 
+  async function authenticate(slug = tenantSlug) {
+    const response = await fetch(`${apiBaseUrl}/api/auth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'lucas.demo',
+        password: 'CloudOpsDesk!2026',
+        role: 'Admin',
+        tenantSlug: slug,
+      }),
+    })
+
+    if (!response.ok) {
+      throw new Error('Authentication failed')
+    }
+
+    return (await response.json()) as AuthSession
+  }
+
+  function buildAuthHeaders(session: AuthSession) {
+    return {
+      Authorization: `${session.tokenType} ${session.accessToken}`,
+    }
+  }
+
   async function refresh(slug = tenantSlug) {
     setIsLoading(true)
 
     try {
+      const session = await authenticate(slug)
+      const ticketParams = new URLSearchParams({
+        page: '1',
+        pageSize: '50',
+        sortBy: 'updatedAt',
+        sortDirection: 'desc',
+      })
+
+      if (query.trim().length > 0) {
+        ticketParams.set('query', query.trim())
+      }
+
+      if (status !== 'All') {
+        ticketParams.set('status', status)
+      }
+
       const [tenantResponse, dashboardResponse, ticketResponse] = await Promise.all([
-        fetch(`${apiBaseUrl}/api/tenants`),
-        fetch(`${apiBaseUrl}/api/tenants/${slug}/tickets/dashboard`),
-        fetch(`${apiBaseUrl}/api/tenants/${slug}/tickets`),
+        fetch(`${apiBaseUrl}/api/tenants`, { headers: buildAuthHeaders(session) }),
+        fetch(`${apiBaseUrl}/api/tenants/${slug}/tickets/dashboard`, { headers: buildAuthHeaders(session) }),
+        fetch(`${apiBaseUrl}/api/tenants/${slug}/tickets?${ticketParams}`, { headers: buildAuthHeaders(session) }),
       ])
 
       if (!tenantResponse.ok || !dashboardResponse.ok || !ticketResponse.ok) {
@@ -199,13 +258,15 @@ function App() {
       const [tenantData, dashboardData, ticketData] = await Promise.all([
         tenantResponse.json() as Promise<Tenant[]>,
         dashboardResponse.json() as Promise<Dashboard>,
-        ticketResponse.json() as Promise<Ticket[]>,
+        ticketResponse.json() as Promise<PagedResponse<Ticket>>,
       ])
 
       setTenants(tenantData)
       setDashboard(dashboardData)
-      setTickets(ticketData)
-      setSelectedId(ticketData[0]?.id ?? '')
+      setTickets(ticketData.items)
+      setSelectedId(ticketData.items[0]?.id ?? '')
+      setAuthSession(session)
+      setApiTotalCount(ticketData.totalCount)
       setIsOfflineDemo(false)
     } catch {
       const fallbackDashboard = buildDemoDashboard(slug)
@@ -216,6 +277,8 @@ function App() {
       setDashboard(fallbackDashboard)
       setTickets(fallbackTickets)
       setSelectedId(fallbackTickets[0]?.id ?? '')
+      setAuthSession(null)
+      setApiTotalCount(null)
       setIsOfflineDemo(true)
     } finally {
       setIsLoading(false)
@@ -224,7 +287,7 @@ function App() {
 
   useEffect(() => {
     refresh(tenantSlug)
-  }, [tenantSlug])
+  }, [tenantSlug, query, status])
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((ticket) => {
@@ -254,9 +317,10 @@ function App() {
     }
 
     try {
+      const session = authSession?.tenantSlug === tenantSlug ? authSession : await authenticate(tenantSlug)
       const response = await fetch(`${apiBaseUrl}/api/tenants/${tenantSlug}/tickets`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...buildAuthHeaders(session) },
         body: JSON.stringify(payload),
       })
 
@@ -296,9 +360,10 @@ function App() {
     }
 
     try {
+      const session = authSession?.tenantSlug === tenantSlug ? authSession : await authenticate(tenantSlug)
       await fetch(`${apiBaseUrl}/api/tenants/${tenantSlug}/tickets/${ticketId}/resolve`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...buildAuthHeaders(session) },
         body: JSON.stringify({ agent: 'Lucas Abreu', resolution: 'Correcao validada e publicada via pipeline.' }),
       })
 
@@ -364,6 +429,8 @@ function App() {
           <span>.NET 9</span>
           <span>React</span>
           <span>SQL Server</span>
+          <span>JWT</span>
+          <span>Redis</span>
           <span>RabbitMQ</span>
           <span>OpenTelemetry</span>
         </div>
@@ -373,7 +440,9 @@ function App() {
         <header className="topbar">
           <div>
             <h1>{dashboard.tenant}</h1>
-            <p>{isOfflineDemo ? 'Demo local' : 'API conectada'} · SLA backend · multi-tenant</p>
+            <p>
+              {isOfflineDemo ? 'Demo local' : `API conectada como ${authSession?.role ?? 'Admin'}`} · JWT · SLA backend · multi-tenant
+            </p>
           </div>
 
           <div className="topbar-actions">
@@ -402,7 +471,7 @@ function App() {
             <div className="panel-header">
               <div>
                 <h2>Fila de atendimento</h2>
-                <p>{filteredTickets.length} registros filtrados</p>
+                <p>{isOfflineDemo ? filteredTickets.length : apiTotalCount ?? filteredTickets.length} registros filtrados</p>
               </div>
               <Filter size={18} />
             </div>

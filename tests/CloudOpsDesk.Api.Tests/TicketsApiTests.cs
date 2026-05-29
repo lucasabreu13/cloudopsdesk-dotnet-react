@@ -1,7 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CloudOpsDesk.Api.Auth;
+using CloudOpsDesk.Application.Common;
 using CloudOpsDesk.Application.Tickets;
 using CloudOpsDesk.Domain.Entities;
 using CloudOpsDesk.Domain.Enums;
@@ -25,7 +28,7 @@ public sealed class TicketsApiTests
     public async Task Create_ticket_returns_created_response()
     {
         await using var factory = new CloudOpsDeskApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClient(factory);
 
         var response = await client.PostAsJsonAsync(
             "/api/tenants/qa-squad/tickets",
@@ -47,7 +50,7 @@ public sealed class TicketsApiTests
     public async Task Create_ticket_with_same_idempotency_key_returns_existing_ticket()
     {
         await using var factory = new CloudOpsDeskApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClient(factory);
         var request = new CreateTicketRequest(
             "Webhook duplicado de pedido",
             "O provedor reenviou o mesmo evento para a API.",
@@ -73,13 +76,55 @@ public sealed class TicketsApiTests
     public async Task Dashboard_returns_seeded_metrics()
     {
         await using var factory = new CloudOpsDeskApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClient(factory);
 
         var dashboard = await client.GetFromJsonAsync<DashboardResponse>("/api/tenants/qa-squad/tickets/dashboard", JsonOptions);
 
         dashboard!.Tenant.Should().Be("QA Squad");
         dashboard.TotalTickets.Should().Be(1);
         dashboard.OpenTickets.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Search_requires_authentication()
+    {
+        await using var factory = new CloudOpsDeskApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/tenants/qa-squad/tickets");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Search_returns_paged_ticket_response()
+    {
+        await using var factory = new CloudOpsDeskApiFactory();
+        using var client = await CreateAuthenticatedClient(factory);
+
+        var result = await client.GetFromJsonAsync<PagedResponse<TicketResponse>>(
+            "/api/tenants/qa-squad/tickets?page=1&pageSize=10&sortBy=createdAt&sortDirection=desc",
+            JsonOptions);
+
+        result!.TotalCount.Should().Be(1);
+        result.Items.Should().ContainSingle(ticket => ticket.Title == "Validar healthcheck SQL");
+    }
+
+    private static async Task<HttpClient> CreateAuthenticatedClient(
+        CloudOpsDeskApiFactory factory,
+        string role = "Admin",
+        string tenantSlug = "qa-squad")
+    {
+        var client = factory.CreateClient();
+        var tokenResponse = await client.PostAsJsonAsync(
+            "/api/auth/token",
+            new AuthTokenRequest("lucas.demo", "CloudOpsDesk!2026", role, tenantSlug));
+
+        tokenResponse.EnsureSuccessStatusCode();
+        var token = await tokenResponse.Content.ReadFromJsonAsync<AuthTokenResponse>(JsonOptions);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
+
+        return client;
     }
 
     private static JsonSerializerOptions CreateJsonOptions()

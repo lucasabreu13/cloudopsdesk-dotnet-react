@@ -21,20 +21,34 @@ public sealed class OutboxMessage
     public string CorrelationId { get; private set; } = string.Empty;
     public DateTimeOffset OccurredAt { get; private set; }
     public DateTimeOffset? ProcessedAt { get; private set; }
+    public DateTimeOffset? NextAttemptAt { get; private set; }
+    public DateTimeOffset? DeadLetteredAt { get; private set; }
     public int RetryCount { get; private set; }
     public string? LastError { get; private set; }
 
     public bool IsProcessed => ProcessedAt.HasValue;
+    public bool IsDeadLettered => DeadLetteredAt.HasValue;
 
-    public void MarkProcessed()
+    public void MarkProcessed(DateTimeOffset now)
     {
-        ProcessedAt = DateTimeOffset.UtcNow;
+        ProcessedAt = now;
+        NextAttemptAt = null;
         LastError = null;
     }
 
-    public void MarkFailed(Exception exception)
+    public void MarkFailed(Exception exception, DateTimeOffset now, int maxRetryCount = 5)
     {
         RetryCount++;
         LastError = exception.Message;
+
+        if (RetryCount >= maxRetryCount)
+        {
+            DeadLetteredAt = now;
+            NextAttemptAt = null;
+            return;
+        }
+
+        var delaySeconds = Math.Min(Math.Pow(2, RetryCount) * 15, 300);
+        NextAttemptAt = now.AddSeconds(delaySeconds);
     }
 }

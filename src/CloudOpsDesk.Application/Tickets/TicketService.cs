@@ -11,6 +11,7 @@ public sealed class TicketService(
     ITenantRepository tenants,
     ITicketRepository tickets,
     IOutboxRepository outbox,
+    IDashboardCache dashboardCache,
     IUnitOfWork unitOfWork,
     IClock clock)
 {
@@ -19,38 +20,59 @@ public sealed class TicketService(
     public async Task<DashboardResponse> GetDashboardAsync(string tenantSlug, CancellationToken cancellationToken)
     {
         var tenant = await GetTenantAsync(tenantSlug, cancellationToken);
-        var allTickets = await tickets.SearchAsync(new TicketSearchFilter(tenant.Id, Take: 200), cancellationToken);
+        var cachedDashboard = await dashboardCache.GetAsync(tenant.Slug, cancellationToken);
+
+        if (cachedDashboard is not null)
+        {
+            return cachedDashboard;
+        }
+
+        var searchResult = await tickets.SearchAsync(new TicketSearchFilter(tenant.Id, PageSize: 200), cancellationToken);
+        var allTickets = searchResult.Items;
         var resolvedTickets = allTickets.Where(ticket => ticket.ResolvedAt.HasValue).ToList();
 
-        var averageResolutionHours = resolvedTickets.Count == 0
-            ? 0
-            : resolvedTickets.Average(ticket => (ticket.ResolvedAt!.Value - ticket.CreatedAt).TotalHours);
-
-        return new DashboardResponse(
+        var dashboard = new DashboardResponse(
             tenant.Name,
             allTickets.Count,
             allTickets.Count(ticket => ticket.Status is TicketStatus.Open or TicketStatus.InProgress or TicketStatus.WaitingForCustomer),
             allTickets.Count(ticket => ticket.Priority is TicketPriority.Critical),
             allTickets.Count(ticket => ticket.IsOverdue(clock.UtcNow)),
-            Math.Round(averageResolutionHours, 1),
+            resolvedTickets.Count == 0
+            ? 0
+            : Math.Round(resolvedTickets.Average(ticket => (ticket.ResolvedAt!.Value - ticket.CreatedAt).TotalHours), 1),
             allTickets
                 .OrderByDescending(ticket => ticket.UpdatedAt)
                 .Take(8)
                 .Select(ToResponse)
                 .ToList());
+
+        await dashboardCache.SetAsync(tenant.Slug, dashboard, cancellationToken);
+
+        return dashboard;
     }
 
-    public async Task<IReadOnlyList<TicketResponse>> SearchAsync(
+    public async Task<PagedResponse<TicketResponse>> SearchAsync(
         string tenantSlug,
         TicketStatus? status,
         TicketPriority? priority,
         string? query,
+        int page,
+        int pageSize,
+        string sortBy,
+        string sortDirection,
         CancellationToken cancellationToken)
     {
         var tenant = await GetTenantAsync(tenantSlug, cancellationToken);
-        var result = await tickets.SearchAsync(new TicketSearchFilter(tenant.Id, query, status, priority), cancellationToken);
+        var result = await tickets.SearchAsync(
+            new TicketSearchFilter(tenant.Id, query, status, priority, Page: page, PageSize: pageSize, SortBy: sortBy, SortDirection: sortDirection),
+            cancellationToken);
 
-        return result.Select(ToResponse).ToList();
+        return new PagedResponse<TicketResponse>(
+            result.Items.Select(ToResponse).ToList(),
+            result.Page,
+            result.PageSize,
+            result.TotalCount,
+            result.TotalPages);
     }
 
     public async Task<CreateTicketResult> CreateAsync(string tenantSlug, CreateTicketRequest request, CancellationToken cancellationToken)
@@ -88,6 +110,7 @@ public sealed class TicketService(
             ticket.CreatedAt));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await dashboardCache.RemoveAsync(tenant.Slug, cancellationToken);
 
         return new CreateTicketResult(ToResponse(ticket), true);
     }
@@ -97,6 +120,7 @@ public sealed class TicketService(
         var ticket = await GetTicketAsync(tenantSlug, ticketId, cancellationToken);
         ticket.Assign(request.Agent);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await dashboardCache.RemoveAsync(tenantSlug, cancellationToken);
 
         return ToResponse(ticket);
     }
@@ -106,6 +130,7 @@ public sealed class TicketService(
         var ticket = await GetTicketAsync(tenantSlug, ticketId, cancellationToken);
         ticket.StartWork(agent);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await dashboardCache.RemoveAsync(tenantSlug, cancellationToken);
 
         return ToResponse(ticket);
     }
@@ -115,6 +140,7 @@ public sealed class TicketService(
         var ticket = await GetTicketAsync(tenantSlug, ticketId, cancellationToken);
         ticket.WaitForCustomer(request.Agent, request.Note);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await dashboardCache.RemoveAsync(tenantSlug, cancellationToken);
 
         return ToResponse(ticket);
     }
@@ -124,6 +150,7 @@ public sealed class TicketService(
         var ticket = await GetTicketAsync(tenantSlug, ticketId, cancellationToken);
         ticket.ChangePriority(request.Priority, request.Agent, request.Reason);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await dashboardCache.RemoveAsync(tenantSlug, cancellationToken);
 
         return ToResponse(ticket);
     }
@@ -141,6 +168,7 @@ public sealed class TicketService(
             ticket.ResolvedAt.Value));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await dashboardCache.RemoveAsync(tenantSlug, cancellationToken);
 
         return ToResponse(ticket);
     }

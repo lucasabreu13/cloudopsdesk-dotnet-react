@@ -1,4 +1,5 @@
 using CloudOpsDesk.Application.Common;
+using CloudOpsDesk.Application.Abstractions;
 using CloudOpsDesk.Application.Tickets;
 using CloudOpsDesk.Domain.Entities;
 using CloudOpsDesk.Domain.Enums;
@@ -121,7 +122,34 @@ public sealed class TicketServiceTests
             new TenantRepository(dbContext),
             new TicketRepository(dbContext),
             new OutboxRepository(dbContext),
+            new TestDashboardCache(),
             dbContext,
             new SystemClock());
+    }
+
+    private sealed class TestDashboardCache : IDashboardCache
+    {
+        private readonly Dictionary<string, DashboardResponse> _dashboards = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task<DashboardResponse?> GetAsync(string tenantSlug, CancellationToken cancellationToken)
+        {
+            _dashboards.TryGetValue(tenantSlug, out var dashboard);
+
+            return Task.FromResult(dashboard);
+        }
+
+        public Task SetAsync(string tenantSlug, DashboardResponse dashboard, CancellationToken cancellationToken)
+        {
+            _dashboards[tenantSlug] = dashboard;
+
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(string tenantSlug, CancellationToken cancellationToken)
+        {
+            _dashboards.Remove(tenantSlug);
+
+            return Task.CompletedTask;
+        }
     }
 }

@@ -1,30 +1,38 @@
-# Architecture Notes
+# Notas de Arquitetura
 
-CloudOpsDesk uses a pragmatic clean architecture:
+CloudOpsDesk usa uma arquitetura limpa pragmatica:
 
-- `Domain`: business entities and invariants.
-- `Application`: use cases, DTOs and repository contracts.
-- `Infrastructure`: EF Core, SQL Server mappings, RabbitMQ publishing and dependency injection.
-- `Api`: REST controllers, health checks, OpenTelemetry and JSON contracts.
-- `Worker`: background outbox dispatcher.
-- `web`: React + TypeScript operations dashboard.
+- `Domain`: entidades de negocio e invariantes.
+- `Application`: casos de uso, DTOs e contratos de repositorio.
+- `Infrastructure`: EF Core, SQL Server, Redis, RabbitMQ e injecao de dependencia.
+- `Api`: controllers REST, JWT, policies, health checks, correlation ID e OpenTelemetry.
+- `Worker`: dispatcher do Outbox em background.
+- `web`: dashboard React + TypeScript.
 
-## Flow
+## Fluxo Principal
 
-1. React calls the REST API.
-2. API resolves tenant by slug and executes the use case.
-3. EF Core persists the ticket and an outbox message in the same SQL Server transaction.
-4. Worker polls pending outbox messages.
-5. Worker publishes integration events to RabbitMQ and marks messages as processed.
-6. OpenTelemetry exports API and Worker telemetry to Jaeger.
+1. O React autentica em `POST /api/auth/token` e recebe um JWT.
+2. O React chama a API enviando `Authorization: Bearer` e, opcionalmente, `X-Correlation-ID`.
+3. A API valida role, tenant claim e parametros da rota.
+4. O caso de uso consulta ou altera tickets sempre filtrando por `TenantId`.
+5. Alteracoes de ticket gravam o estado e a mensagem de Outbox na mesma transacao SQL.
+6. O Worker busca mensagens pendentes, publica no RabbitMQ e marca como processadas.
+7. Falhas no publish entram em retry com backoff; depois do limite, viram dead-letter logico.
+8. OpenTelemetry exporta traces e metricas para o Jaeger.
 
-## Why Outbox
+## Por Que Outbox
 
-Publishing directly to RabbitMQ inside an HTTP request can lose events if SQL commits and the broker publish fails, or duplicate events if the broker succeeds and SQL rolls back. The outbox pattern keeps the state change and event record in the same database transaction, then retries dispatch separately.
+Publicar diretamente no RabbitMQ dentro da requisicao HTTP cria risco de inconsistencias: o SQL pode commitar e o broker falhar, ou o broker publicar e o SQL dar rollback. O Outbox guarda a mudanca de estado e o evento na mesma transacao, deixando o envio assincrono para o Worker.
 
-## Scale Path
+## Cache
 
-- Start with EF Core queries and indexes.
-- Move high-volume dashboard reads to `dbo.usp_GetTenantTicketMetrics`.
-- Split Worker into a separate deployment and scale replicas by pending outbox depth.
-- Add tenant-level partitioning if table volume grows beyond index selectivity.
+O dashboard usa `IDashboardCache`. Em Docker, a implementacao usa Redis. Em teste ou execucao local sem Redis, cai para cache em memoria. Mutacoes de ticket invalidam o cache do tenant.
+
+## Caminho de Escala
+
+- Comecar com EF Core, filtros no backend e indices tenant-first.
+- Usar Redis para reduzir leituras repetidas do dashboard.
+- Mover leituras de alto volume para `dbo.usp_GetTenantTicketMetrics`.
+- Escalar o Worker por profundidade do Outbox.
+- Separar API, Worker, Redis, SQL Server e RabbitMQ em recursos independentes no Azure.
+- Adicionar particionamento por tenant caso o volume deixe os indices pouco seletivos.

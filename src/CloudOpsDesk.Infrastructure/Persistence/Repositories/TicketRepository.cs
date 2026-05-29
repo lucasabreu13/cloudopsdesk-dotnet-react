@@ -1,4 +1,5 @@
 using CloudOpsDesk.Application.Abstractions;
+using CloudOpsDesk.Application.Common;
 using CloudOpsDesk.Application.Tickets;
 using CloudOpsDesk.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +29,7 @@ public sealed class TicketRepository(CloudOpsDeskDbContext dbContext) : ITicketR
                 cancellationToken);
     }
 
-    public async Task<IReadOnlyList<ServiceTicket>> SearchAsync(TicketSearchFilter filter, CancellationToken cancellationToken)
+    public async Task<PagedResult<ServiceTicket>> SearchAsync(TicketSearchFilter filter, CancellationToken cancellationToken)
     {
         var query = dbContext.ServiceTickets
             .Include(ticket => ticket.Timeline)
@@ -58,9 +59,42 @@ public sealed class TicketRepository(CloudOpsDeskDbContext dbContext) : ITicketR
                 || EF.Functions.Like(ticket.RequesterEmail, pattern));
         }
 
-        return await query
-            .OrderByDescending(ticket => ticket.UpdatedAt)
-            .Take(Math.Clamp(filter.Take, 1, 200))
+        var page = Math.Max(filter.Page, 1);
+        var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var tickets = await ApplySorting(query, filter.SortBy, filter.SortDirection)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<ServiceTicket>(tickets, page, pageSize, totalCount);
+    }
+
+    private static IQueryable<ServiceTicket> ApplySorting(IQueryable<ServiceTicket> query, string sortBy, string sortDirection)
+    {
+        var descending = !string.Equals(sortDirection, "asc", StringComparison.OrdinalIgnoreCase);
+
+        return sortBy.Trim().ToLowerInvariant() switch
+        {
+            "createdat" => descending
+                ? query.OrderByDescending(ticket => ticket.CreatedAt)
+                : query.OrderBy(ticket => ticket.CreatedAt),
+            "dueat" => descending
+                ? query.OrderByDescending(ticket => ticket.DueAt)
+                : query.OrderBy(ticket => ticket.DueAt),
+            "priority" => descending
+                ? query.OrderByDescending(ticket => ticket.Priority)
+                : query.OrderBy(ticket => ticket.Priority),
+            "status" => descending
+                ? query.OrderByDescending(ticket => ticket.Status)
+                : query.OrderBy(ticket => ticket.Status),
+            "title" => descending
+                ? query.OrderByDescending(ticket => ticket.Title)
+                : query.OrderBy(ticket => ticket.Title),
+            _ => descending
+                ? query.OrderByDescending(ticket => ticket.UpdatedAt)
+                : query.OrderBy(ticket => ticket.UpdatedAt)
+        };
     }
 }

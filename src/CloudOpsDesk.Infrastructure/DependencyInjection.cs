@@ -2,6 +2,7 @@ using CloudOpsDesk.Application.Abstractions;
 using CloudOpsDesk.Application.Common;
 using CloudOpsDesk.Application.Tenants;
 using CloudOpsDesk.Application.Tickets;
+using CloudOpsDesk.Infrastructure.Caching;
 using CloudOpsDesk.Infrastructure.Messaging;
 using CloudOpsDesk.Infrastructure.Persistence;
 using CloudOpsDesk.Infrastructure.Persistence.Repositories;
@@ -26,9 +27,25 @@ public static class DependencyInjection
             });
         });
 
+        var redisConnection = configuration.GetConnectionString("Redis");
+
+        if (string.IsNullOrWhiteSpace(redisConnection))
+        {
+            services.AddDistributedMemoryCache();
+        }
+        else
+        {
+            services.AddStackExchangeRedisCache(options =>
+            {
+                options.Configuration = redisConnection;
+                options.InstanceName = "CloudOpsDesk:";
+            });
+        }
+
         services.AddSingleton<IClock, SystemClock>();
         services.AddScoped<TenantService>();
         services.AddScoped<TicketService>();
+        services.AddScoped<IDashboardCache, DistributedDashboardCache>();
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<CloudOpsDeskDbContext>());
         services.AddScoped<ITenantRepository, TenantRepository>();
         services.AddScoped<ITicketRepository, TicketRepository>();

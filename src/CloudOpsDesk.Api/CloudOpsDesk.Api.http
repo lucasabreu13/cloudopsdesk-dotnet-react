@@ -1,6 +1,29 @@
-@CloudOpsDesk.Api_HostAddress = http://localhost:5072
+@CloudOpsDesk.Api_HostAddress = http://localhost:5080
+@token = replace-with-token
 
-GET {{CloudOpsDesk.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{CloudOpsDesk.Api_HostAddress}}/api/auth/token
+Content-Type: application/json
+
+{
+  "username": "lucas.demo",
+  "password": "CloudOpsDesk!2026",
+  "role": "Admin",
+  "tenantSlug": "retail-cloud"
+}
 
 ###
+
+GET {{CloudOpsDesk.Api_HostAddress}}/api/tenants/retail-cloud/tickets?page=1&pageSize=25&sortBy=updatedAt&sortDirection=desc
+Authorization: Bearer {{token}}
+X-Correlation-ID: local-http-file-001
+
+###
+
+GET {{CloudOpsDesk.Api_HostAddress}}/api/tenants/retail-cloud/tickets/dashboard
+Authorization: Bearer {{token}}
+X-Correlation-ID: local-http-file-002
+
+###
+
+GET {{CloudOpsDesk.Api_HostAddress}}/api/outbox/dead-letters
+Authorization: Bearer {{token}}

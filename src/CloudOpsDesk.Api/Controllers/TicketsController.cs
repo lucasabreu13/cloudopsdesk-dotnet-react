@@ -1,10 +1,12 @@
 using CloudOpsDesk.Application.Tickets;
 using CloudOpsDesk.Domain.Enums;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CloudOpsDesk.Api.Controllers;
 
 [ApiController]
+[Authorize(Policy = "CanViewTickets")]
 [Route("api/tenants/{tenantSlug}/tickets")]
 public sealed class TicketsController(TicketService tickets) : ControllerBase
 {
@@ -20,12 +22,17 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
         [FromQuery] TicketStatus? status,
         [FromQuery] TicketPriority? priority,
         [FromQuery] string? query,
-        CancellationToken cancellationToken)
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25,
+        [FromQuery] string sortBy = "updatedAt",
+        [FromQuery] string sortDirection = "desc",
+        CancellationToken cancellationToken = default)
     {
-        return Ok(await tickets.SearchAsync(tenantSlug, status, priority, query, cancellationToken));
+        return Ok(await tickets.SearchAsync(tenantSlug, status, priority, query, page, pageSize, sortBy, sortDirection, cancellationToken));
     }
 
     [HttpPost]
+    [Authorize(Policy = "CanManageTickets")]
     public async Task<ActionResult<TicketResponse>> Create(
         string tenantSlug,
         CreateTicketRequest request,
@@ -42,6 +49,7 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
     }
 
     [HttpPut("{ticketId:guid}/assignment")]
+    [Authorize(Policy = "CanManageTickets")]
     public async Task<ActionResult<TicketResponse>> Assign(
         string tenantSlug,
         Guid ticketId,
@@ -52,6 +60,7 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
     }
 
     [HttpPut("{ticketId:guid}/start")]
+    [Authorize(Policy = "CanManageTickets")]
     public async Task<ActionResult<TicketResponse>> StartWork(
         string tenantSlug,
         Guid ticketId,
@@ -62,6 +71,7 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
     }
 
     [HttpPut("{ticketId:guid}/priority")]
+    [Authorize(Policy = "CanManageTickets")]
     public async Task<ActionResult<TicketResponse>> ChangePriority(
         string tenantSlug,
         Guid ticketId,
@@ -72,6 +82,7 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
     }
 
     [HttpPut("{ticketId:guid}/waiting")]
+    [Authorize(Policy = "CanManageTickets")]
     public async Task<ActionResult<TicketResponse>> WaitForCustomer(
         string tenantSlug,
         Guid ticketId,
@@ -82,6 +93,7 @@ public sealed class TicketsController(TicketService tickets) : ControllerBase
     }
 
     [HttpPut("{ticketId:guid}/resolve")]
+    [Authorize(Policy = "CanManageTickets")]
     public async Task<ActionResult<TicketResponse>> Resolve(
         string tenantSlug,
         Guid ticketId,

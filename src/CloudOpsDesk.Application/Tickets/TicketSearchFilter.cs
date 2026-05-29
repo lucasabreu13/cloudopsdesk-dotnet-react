@@ -8,4 +8,7 @@ public sealed record TicketSearchFilter(
     TicketStatus? Status = null,
     TicketPriority? Priority = null,
     string? AssignedTo = null,
-    int Take = 50);
+    int Page = 1,
+    int PageSize = 50,
+    string SortBy = "updatedAt",
+    string SortDirection = "desc");

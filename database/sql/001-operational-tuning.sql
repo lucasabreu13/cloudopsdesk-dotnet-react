@@ -23,9 +23,18 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OutboxMessages_Dispatch_Pending')
 BEGIN
     CREATE INDEX IX_OutboxMessages_Dispatch_Pending
-        ON dbo.OutboxMessages (OccurredAt)
-        INCLUDE (Type, CorrelationId, RetryCount)
-        WHERE ProcessedAt IS NULL;
+        ON dbo.OutboxMessages (NextAttemptAt, OccurredAt)
+        INCLUDE (Type, CorrelationId, RetryCount, LastError)
+        WHERE ProcessedAt IS NULL AND DeadLetteredAt IS NULL;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OutboxMessages_DeadLetters')
+BEGIN
+    CREATE INDEX IX_OutboxMessages_DeadLetters
+        ON dbo.OutboxMessages (DeadLetteredAt DESC)
+        INCLUDE (Type, CorrelationId, RetryCount, LastError)
+        WHERE DeadLetteredAt IS NOT NULL;
 END;
 GO
 
